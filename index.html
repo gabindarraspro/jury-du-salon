@@ -59,16 +59,16 @@ button { cursor: pointer }
 .tabs { display: flex; gap: 6px }
 .tab { flex: 1; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px }
 .tab[aria-selected="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg) }
-.search { position: relative }
-.search input { padding-left: 38px }
-.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted) }
+.tab small { font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 6px; padding-top: 10px }
+.cell { display: grid; gap: 4px; grid-template-rows: 1fr auto auto; text-align: left; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface) }
+.cell .nm { font-family: var(--display); font-weight: 700; font-size: 14px; line-height: 1.15; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; align-self: center }
+.cell .badge { min-width: 0; justify-self: start; font-size: 12px; padding: 2px 8px }
+.cell .room-avg { font-size: 10px }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none }
 .chip { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600 }
 .chip[aria-pressed="true"] { background: var(--sash-soft); border-color: var(--sash); color: var(--sash) }
-.letters { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none }
-.letters button { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; font-weight: 700; color: var(--muted) }
 
-.group-h { font-family: var(--display); font-size: 20px; color: var(--muted); padding: 14px 4px 4px }
 .list { display: grid; gap: 6px; padding-top: 8px }
 .item { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface) }
 .item .name { flex: 1; min-width: 0 }
@@ -138,7 +138,7 @@ store("jury.me", ME);
 
 const S = {
   code: store("jury.code") || "", pseudo: store("jury.pseudo") || "", online: false,
-  scores: {}, room: null, jurors: [], tab: "notes", filter: "all", query: "", sheet: null, view: "room", confirmDel: null, err: ""
+  scores: {}, room: null, jurors: [], tab: "notes", sheet: null, view: "room", confirmDel: null, err: ""
 };
 const app = document.getElementById("app");
 let clients = [], data = null, sendTimer = null;
@@ -271,7 +271,7 @@ async function deleteRoom() {
 function render() {
   if (!S.room) return renderJoin();
   const done = REGIONS.filter(r => regionStatus(r.id).state === "done").length;
-  const searchFocused = document.activeElement?.id === "q";
+  const left = REGIONS.length - done;
   const sheetScroll = document.querySelector(".sheet")?.scrollTop || 0;
   const n = allJurors().length;
   app.innerHTML = `
@@ -282,21 +282,20 @@ function render() {
       </div>
       <div class="bar"><i style="width:${done / REGIONS.length * 100}%"></i></div>
       <div class="tabs" role="tablist">
-        <button class="tab" role="tab" data-tab="notes" aria-selected="${S.tab === "notes"}">Mes notes</button>
+        <button class="tab" role="tab" data-tab="notes" aria-selected="${S.tab === "notes"}">À noter <small>${left}</small></button>
+        <button class="tab" role="tab" data-tab="notees" aria-selected="${S.tab === "notees"}">Notées <small>${done}</small></button>
         <button class="tab" role="tab" data-tab="classement" aria-selected="${S.tab === "classement"}">Classement</button>
         <button class="tab" role="tab" data-tab="reglages" aria-selected="${S.tab === "reglages"}">Réglages</button>
       </div>
-      ${S.tab === "notes" ? notesControls() : S.tab === "classement" ? salonControls() : ""}
+      ${S.tab === "classement" ? salonControls() : ""}
     </header>
     ${S.err ? `<p class="err">${esc(S.err)}</p>` : ""}
     ${!S.online ? `<p class="notice" style="margin-top:12px">Connexion au salon en cours. Tes notes sont gardées sur cet appareil et partiront dès que la connexion revient.</p>` : n < 2 ? `<p class="notice" style="margin-top:12px">En attente des autres jurés. Donne-leur le code <b>${esc(S.code)}</b>.</p>` : ""}
-    ${S.tab === "notes" ? notesList() : S.tab === "classement" ? salonPanel() : categoriesPanel()}
+    ${S.tab === "notes" ? notesList(false) : S.tab === "notees" ? notesList(true) : S.tab === "classement" ? salonPanel() : categoriesPanel()}
     ${S.sheet ? sheet() : ""}`;
   S.sheetOpening = false;
   const sh = document.querySelector(".sheet");
   if (sh) sh.scrollTop = sheetScroll;
-  const q = document.getElementById("q");
-  if (q && searchFocused) { q.focus(); q.setSelectionRange(q.value.length, q.value.length) }
 }
 
 function roomAvgLabel(id) {
@@ -304,25 +303,8 @@ function roomAvgLabel(id) {
   return r ? `<span class="room-avg">salon <b>${fmt(r.avg)}</b></span>` : `<span class="room-avg">salon –</span>`;
 }
 
-function notesControls() {
-  const chips = [["all", "Toutes"], ["todo", "À noter"]];
-  const letters = [...new Set(REGIONS.map(r => r.letter))];
-  return `
-    <div class="search">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" class="input" type="search" placeholder="Chercher une région…" autocomplete="off" value="${esc(S.query)}" aria-label="Chercher une région">
-    </div>
-    <div class="chips">${chips.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${S.filter === k}">${l}${k === "todo" ? ` (${REGIONS.filter(r => regionStatus(r.id).state !== "done").length})` : ""}</button>`).join("")}</div>
-    ${!S.query ? `<nav class="letters" aria-label="Aller à la lettre">${letters.map(l => `<button data-letter="${l}">${l}</button>`).join("")}</nav>` : ""}`;
-}
-
-function visibleRegions() {
-  const q = norm(S.query).trim();
-  return REGIONS.filter(r => {
-    if (q && !q.split(/\s+/).every(w => r.key.includes(w))) return false;
-    if (S.filter === "todo") return regionStatus(r.id).state !== "done";
-    return true;
-  });
+function visibleRegions(doneOnly) {
+  return REGIONS.filter(r => (regionStatus(r.id).state === "done") === doneOnly);
 }
 
 function badge(id, scores) {
@@ -331,17 +313,11 @@ function badge(id, scores) {
   return `<span class="badge ${st.state}">${label}</span>`;
 }
 
-function notesList() {
-  const list = visibleRegions();
-  if (!list.length) return `<div class="empty muted">${S.filter === "todo" && !S.query ? "Tout est noté. Bravo, juré." : "Aucune région ne correspond."}</div>`;
-  let html = "", last = "";
-  for (const r of list) {
-    if (!S.query && r.letter !== last) { last = r.letter; html += `<div class="group-h" id="L-${r.letter}">${r.letter}</div>` }
-    html += `<button class="item" data-open="${r.id}">
-      <div class="name"><small>Miss</small><span>${esc(r.name)}</span></div>
-      <div class="scores">${badge(r.id)}${roomAvgLabel(r.id)}</div></button>`;
-  }
-  return `<div class="list">${html}</div>`;
+function notesList(doneOnly) {
+  const list = visibleRegions(doneOnly);
+  if (!list.length) return `<div class="empty muted">${doneOnly ? "Aucune région notée pour l'instant." : "Tout est noté. Bravo, juré."}</div>`;
+  return `<div class="grid">${list.map(r => `<button class="cell" data-open="${r.id}" aria-label="Noter Miss ${esc(r.name)}">
+      <span class="nm">${esc(r.id === "saintmartin" ? "St-Martin-St-Barth" : r.name)}</span>${regionStatus(r.id).state === "todo" ? "" : badge(r.id)}${doneOnly ? roomAvgLabel(r.id) : ""}</button>`).join("")}</div>`;
 }
 
 function rankingList(scores, mine) {
@@ -430,9 +406,6 @@ function renderJoin() {
     </div></div>`;
 }
 
-app.addEventListener("input", e => {
-  if (e.target.id === "q") { S.query = e.target.value; render() }
-});
 app.addEventListener("submit", e => {
   if (e.target.id !== "add-cat") return;
   e.preventDefault();
@@ -456,10 +429,8 @@ app.addEventListener("click", e => {
   }
   if (d.tab) { S.tab = d.tab; S.sheet = null; return render() }
   if (d.view) { S.view = d.view; S.confirmDel = null; S.confirmRoom = null; return render() }
-  if (d.filter) { S.filter = d.filter; return render() }
-  if (d.letter) return document.getElementById("L-" + d.letter)?.scrollIntoView({ behavior: "smooth", block: "start" });
   if (d.open) { S.sheet = d.open; S.sheetOpening = true; return render() }
-  if ("close" in d) { S.sheet = null; S.query = ""; render(); return S.tab === "notes" && document.getElementById("q")?.focus() }
+  if ("close" in d) { S.sheet = null; return render() }
   if ("room" in d) {
     if (d.room === "leave-now") return leave("", false);
     if (d.room === "delete-now") return deleteRoom();
